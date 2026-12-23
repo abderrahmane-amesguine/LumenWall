@@ -373,9 +373,9 @@ void D3DRenderer::UpdateFitConstants() {
 
     FitConstants constants{};
     if (imageAspect > viewportAspect) {
-        constants.coverageY = viewportAspect / imageAspect;
-    } else {
         constants.coverageX = imageAspect / viewportAspect;
+    } else {
+        constants.coverageY = viewportAspect / imageAspect;
     }
     context_->UpdateSubresource(fitConstantBuffer_.Get(), 0, nullptr, &constants, 0, 0);
 }
