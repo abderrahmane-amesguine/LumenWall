@@ -219,7 +219,7 @@ void LayoutControls(HWND window) {
     GetClientRect(window, &client);
     const int width = client.right - client.left;
     const int contentLeft = 252;
-    const int chooseY = 315;
+    const int chooseY = 328;
     MoveWindow(gChooseButton, contentLeft + 30, chooseY, 178, 42, TRUE);
     MoveWindow(gSettingsButton, contentLeft + 220, chooseY, 174, 42, TRUE);
     (void)width;
@@ -278,12 +278,12 @@ void DrawMainWindow(HDC dc, const RECT& client) {
         : gCurrentWallpaper;
     DrawTextLine(dc, path, RECT{ 282, 260, 620, 287 }, gBodyFont, kTextSecondary);
 
-    RECT activePill{ 282, 292, 464, 316 };
+    RECT activePill{ 282, 292, 512, 316 };
     DrawRoundedPanel(dc, activePill,
         gCurrentWallpaper.empty() ? RGB(62, 55, 42) : RGB(31, 65, 51),
         gCurrentWallpaper.empty() ? RGB(90, 76, 52) : RGB(42, 91, 68), 12);
     DrawTextLine(dc, gCurrentWallpaper.empty() ? L"WAITING FOR WALLPAPER" : L"DESKTOP WALLPAPER ACTIVE",
-        RECT{ 293, 292, 455, 316 }, gSmallFont,
+        activePill, gSmallFont,
         gCurrentWallpaper.empty() ? RGB(238, 198, 122) : RGB(145, 230, 177),
         DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
@@ -326,6 +326,10 @@ void DrawOwnerButton(const DRAWITEMSTRUCT* item) {
     const COLORREF fill = primary
         ? (pressed ? RGB(64, 119, 213) : kAccent)
         : (pressed ? RGB(39, 46, 57) : kButtonSecondary);
+
+    HBRUSH backdrop = CreateSolidBrush(kCardBackground);
+    FillRect(item->hDC, &item->rcItem, backdrop);
+    DeleteObject(backdrop);
 
     HBRUSH brush = CreateSolidBrush(fill);
     HPEN pen = CreatePen(PS_SOLID, 1, fill);
@@ -401,7 +405,7 @@ LRESULT CALLBACK MainWindowProc(HWND window, UINT message, WPARAM wParam, LPARAM
     switch (message) {
     case WM_CREATE:
         gButtonFont = MakeFont(10, FW_SEMIBOLD);
-        gTitleFont = MakeFont(22, FW_BOLD);
+        gTitleFont = MakeFont(18, FW_BOLD);
         gHeadingFont = MakeFont(17, FW_SEMIBOLD);
         gBodyFont = MakeFont(11, FW_NORMAL);
         gSmallFont = MakeFont(9, FW_SEMIBOLD);
