@@ -1,0 +1,15 @@
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+$build = Join-Path $root 'build'
+
+Write-Host 'Configuring LumenWall (x64, Release)...'
+cmake -S $root -B $build -A x64 -DCMAKE_BUILD_TYPE=Release
+
+Write-Host 'Building LumenWall...'
+cmake --build $build --config Release --parallel
+
+$exe = Join-Path $build 'Release\LumenWall.exe'
+if (-not (Test-Path $exe)) {
+    throw "Build completed but executable was not found at: $exe"
+}
+Write-Host "Build succeeded: $exe"
