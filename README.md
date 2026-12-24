@@ -185,4 +185,4 @@ The Explorer `WorkerW` placement method and message `0x052C` are widely used by 
 
 ## License
 
-Add a license before redistributing binaries or source publicly. Until a license is added, all rights are reserved by the project author.
+Licensed under the [MIT License](LICENSE).
