@@ -1,5 +1,8 @@
 #include "D3DRenderer.h"
 
+#include "MediaFile.h"
+
+#include <d3d10.h>
 #include <d3dcompiler.h>
 #include <dxgi1_2.h>
 #include <wrl/client.h>
@@ -17,8 +20,8 @@ namespace {
 struct alignas(16) FitConstants {
     float coverageX = 1.0f;
     float coverageY = 1.0f;
-    float padding0 = 0.0f;
-    float padding1 = 0.0f;
+    float videoMode = 0.0f;
+    float padding = 0.0f;
 };
 static_assert(sizeof(FitConstants) == 16);
 
@@ -61,10 +64,12 @@ VertexOutput VSMain(uint vertexId : SV_VertexID) {
 }
 
 Texture2D wallpaperTexture : register(t0);
+Texture2D wallpaperTextureUV : register(t1);
 SamplerState wallpaperSampler : register(s0);
 cbuffer FitData : register(b0) {
     float2 imageCoverage;
-    float2 padding;
+    float videoMode;
+    float padding;
 };
 
 float4 PSMain(VertexOutput input) : SV_TARGET {
@@ -72,10 +77,24 @@ float4 PSMain(VertexOutput input) : SV_TARGET {
     if (any(localUv < 0.0) || any(localUv > 1.0)) {
         return float4(0.0, 0.0, 0.0, 1.0);
     }
+    if (videoMode > 0.5) {
+        // Native NV12 GPU textures: Y plane in t0, interleaved UV in t1.
+        // Convert BT.709 limited range (16-235 / 16-240) to full-range RGB.
+        float y = wallpaperTexture.Sample(wallpaperSampler, localUv).r;
+        float2 uv = wallpaperTextureUV.Sample(wallpaperSampler, localUv).rg;
+        y = (y - 16.0 / 255.0) * (255.0 / 219.0);
+        uv = (uv - 128.0 / 255.0) * (255.0 / 224.0);
+        float r = y + 1.5748 * uv.y;
+        float g = y - 0.1873 * uv.x - 0.4681 * uv.y;
+        float b = y + 1.8556 * uv.x;
+        return float4(saturate(float3(r, g, b)), 1.0);
+    }
     return wallpaperTexture.Sample(wallpaperSampler, localUv);
 }
 )HLSL";
 }
+
+D3DRenderer::~D3DRenderer() = default;
 
 bool D3DRenderer::Initialize(HWND outputWindow, std::wstring& errorMessage) {
     outputWindow_ = outputWindow;
@@ -92,7 +111,7 @@ bool D3DRenderer::Initialize(HWND outputWindow, std::wstring& errorMessage) {
 }
 
 bool D3DRenderer::CreateDevice(std::wstring& errorMessage) {
-    UINT flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
+    UINT flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT;
 #ifdef _DEBUG
     flags |= D3D11_CREATE_DEVICE_DEBUG;
 #endif
@@ -140,6 +159,24 @@ bool D3DRenderer::CreateDevice(std::wstring& errorMessage) {
             nullptr,
             D3D_DRIVER_TYPE_HARDWARE,
             nullptr,
+            D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
+            levels.data() + 1,
+            static_cast<UINT>(levels.size() - 1),
+            D3D11_SDK_VERSION,
+            &device_,
+            &selectedLevel,
+            &context_);
+    }
+
+    if (FAILED(hr)) {
+        // Older drivers can reject the video-support flag; keep hardware
+        // rendering working for images and report video decode errors clearly.
+        device_.Reset();
+        context_.Reset();
+        hr = D3D11CreateDevice(
+            nullptr,
+            D3D_DRIVER_TYPE_HARDWARE,
+            nullptr,
             D3D11_CREATE_DEVICE_BGRA_SUPPORT,
             levels.data() + 1,
             static_cast<UINT>(levels.size() - 1),
@@ -169,6 +206,13 @@ bool D3DRenderer::CreateDevice(std::wstring& errorMessage) {
     if (FAILED(hr)) {
         errorMessage = HResultMessage(L"Creating the Direct3D 11 device", hr);
         return false;
+    }
+
+    // The decode worker and the UI renderer share this device, and Media
+    // Foundation's hardware decoder requires multithread protection.
+    ComPtr<ID3D10Multithread> multithread;
+    if (SUCCEEDED(device_.As(&multithread))) {
+        multithread->SetMultithreadProtected(TRUE);
     }
     return true;
 }
@@ -336,12 +380,36 @@ bool D3DRenderer::CreateRenderTarget(std::wstring& errorMessage) {
 }
 
 bool D3DRenderer::LoadImage(const std::wstring& filePath, std::wstring& errorMessage) {
+    return LoadMedia(filePath, errorMessage);
+}
+
+bool D3DRenderer::LoadMedia(const std::wstring& filePath, std::wstring& errorMessage) {
+    if (!device_ || !context_) {
+        errorMessage = L"The Direct3D renderer is not initialized.";
+        return false;
+    }
+
+    if (IsVideoFilePath(filePath)) {
+        auto video = std::make_unique<VideoPlayer>();
+        if (!video->Open(device_.Get(), context_.Get(), filePath, errorMessage)) {
+            return false;
+        }
+        video_ = std::move(video);
+        image_ = {};
+        contentKind_ = ContentKind::Video;
+        UpdateFitConstants();
+        Render();
+        return true;
+    }
+
     DecodedImage loaded;
     if (!LoadImageTexture(device_.Get(), filePath, loaded, errorMessage)) {
         return false;
     }
 
+    video_.reset();
     image_ = std::move(loaded);
+    contentKind_ = ContentKind::Image;
     UpdateFitConstants();
     Render();
     return true;
@@ -354,10 +422,16 @@ void D3DRenderer::Resize(UINT width, UINT height) {
     width_ = width;
     height_ = height;
     renderTargetView_.Reset();
-    context_->OMSetRenderTargets(0, nullptr, nullptr);
+    if (context_) context_->OMSetRenderTargets(0, nullptr, nullptr);
 
     HRESULT hr = swapChain_->ResizeBuffers(0, width_, height_, DXGI_FORMAT_UNKNOWN, 0);
-    if (FAILED(hr)) return;
+    if (FAILED(hr)) {
+        // The swap chain can become unusable after a display topology change.
+        // Rebuild it against the same surface window before giving up.
+        swapChain_.Reset();
+        std::wstring ignored;
+        if (!CreateSwapChain(ignored)) return;
+    }
 
     std::wstring ignored;
     if (!CreateRenderTarget(ignored)) return;
@@ -365,23 +439,75 @@ void D3DRenderer::Resize(UINT width, UINT height) {
     Render();
 }
 
-void D3DRenderer::UpdateFitConstants() {
-    if (!fitConstantBuffer_ || image_.width == 0 || image_.height == 0 || width_ == 0 || height_ == 0) return;
+void D3DRenderer::SetFitMode(FitMode mode) {
+    fitMode_ = mode;
+    UpdateFitConstants();
+    Render();
+}
 
-    const float imageAspect = static_cast<float>(image_.width) / static_cast<float>(image_.height);
+void D3DRenderer::SetPaused(bool paused) {
+    if (video_) video_->SetPaused(paused);
+}
+
+bool D3DRenderer::Tick() {
+    if (!video_) return false;
+    if (!video_->Advance()) return false;
+    if (!video_->YView() || !video_->UVView()) return false;
+    Render();
+    return true;
+}
+
+void D3DRenderer::UpdateFitConstants() {
+    if (!fitConstantBuffer_ || width_ == 0 || height_ == 0) return;
+
+    UINT contentWidth = 0;
+    UINT contentHeight = 0;
+    if (contentKind_ == ContentKind::Video && video_) {
+        contentWidth = video_->Width();
+        contentHeight = video_->Height();
+    } else if (contentKind_ == ContentKind::Image) {
+        contentWidth = image_.width;
+        contentHeight = image_.height;
+    }
+    if (contentWidth == 0 || contentHeight == 0) return;
+
+    const float imageAspect = static_cast<float>(contentWidth) / static_cast<float>(contentHeight);
     const float viewportAspect = static_cast<float>(width_) / static_cast<float>(height_);
 
     FitConstants constants{};
-    if (imageAspect > viewportAspect) {
-        constants.coverageY = viewportAspect / imageAspect;
+    constants.videoMode = contentKind_ == ContentKind::Video ? 1.0f : 0.0f;
+    if (fitMode_ == FitMode::Fill) {
+        // Scale up and crop the overflowing axis so the desktop is fully covered.
+        if (imageAspect > viewportAspect) {
+            constants.coverageX = imageAspect / viewportAspect;
+        } else {
+            constants.coverageY = viewportAspect / imageAspect;
+        }
     } else {
-        constants.coverageX = imageAspect / viewportAspect;
+        // Show the whole wallpaper and add black bars on the leftover axis.
+        if (imageAspect > viewportAspect) {
+            constants.coverageY = viewportAspect / imageAspect;
+        } else {
+            constants.coverageX = imageAspect / viewportAspect;
+        }
     }
     context_->UpdateSubresource(fitConstantBuffer_.Get(), 0, nullptr, &constants, 0, 0);
 }
 
 void D3DRenderer::Render() {
-    if (!context_ || !swapChain_ || !renderTargetView_ || !image_.shaderResourceView || width_ == 0 || height_ == 0) {
+    if (!context_ || !swapChain_ || !renderTargetView_ || width_ == 0 || height_ == 0) {
+        return;
+    }
+
+    ID3D11ShaderResourceView* textureViews[2] = { nullptr, nullptr };
+    if (contentKind_ == ContentKind::Video && video_) {
+        textureViews[0] = video_->YView();
+        textureViews[1] = video_->UVView();
+        if (!textureViews[0] || !textureViews[1]) return;
+    } else if (contentKind_ == ContentKind::Image) {
+        textureViews[0] = image_.shaderResourceView.Get();
+        if (!textureViews[0]) return;
+    } else {
         return;
     }
 
@@ -403,8 +529,7 @@ void D3DRenderer::Render() {
     context_->VSSetShader(vertexShader_.Get(), nullptr, 0);
     context_->PSSetShader(pixelShader_.Get(), nullptr, 0);
 
-    ID3D11ShaderResourceView* textureView = image_.shaderResourceView.Get();
-    context_->PSSetShaderResources(0, 1, &textureView);
+    context_->PSSetShaderResources(0, 2, textureViews);
     ID3D11SamplerState* sampler = samplerState_.Get();
     context_->PSSetSamplers(0, 1, &sampler);
     ID3D11Buffer* constants = fitConstantBuffer_.Get();
@@ -412,10 +537,10 @@ void D3DRenderer::Render() {
 
     context_->Draw(3, 0);
 
-    // Unbind the texture before a later image replacement releases its resource.
-    ID3D11ShaderResourceView* nullView = nullptr;
-    context_->PSSetShaderResources(0, 1, &nullView);
+    // Unbind the textures before a later frame or image replacement releases them.
+    ID3D11ShaderResourceView* nullViews[2] = { nullptr, nullptr };
+    context_->PSSetShaderResources(0, 2, nullViews);
 
-    // Phase 1 has no render loop: a static image is presented once and the message pump sleeps.
-    swapChain_->Present(1, 0);
+    // Static images present with vsync; video uses a timer-paced non-blocking present.
+    swapChain_->Present(contentKind_ == ContentKind::Video ? 0 : 1, 0);
 }

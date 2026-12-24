@@ -17,3 +17,11 @@ bool LoadImageTexture(
     const std::wstring& filePath,
     DecodedImage& output,
     std::wstring& errorMessage);
+
+// Decodes a PNG RCDATA resource through WIC into a premultiplied 32-bit DIB
+// section suitable for AlphaBlend. Returns nullptr on failure.
+HBITMAP LoadBitmapFromResourceWIC(
+    HINSTANCE instance,
+    UINT resourceId,
+    UINT& width,
+    UINT& height);

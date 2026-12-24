@@ -1,0 +1,5 @@
+#include <windows.h>
+#include "resource.h"
+
+IDI_LUMENWALL ICON "../assets/branding/LumenWall.ico"
+IDR_LOGO_DARK RCDATA "../assets/branding/lumenwall-logo-dark.png"

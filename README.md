@@ -1,43 +1,52 @@
+<p align="center">
+  <img src="assets/branding/github-readme-hero-banner.jpeg" alt="LumenWall - lightweight GPU-accelerated desktop wallpapers" width="100%">
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/branding/lumenwall-logo-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="assets/branding/lumenwall-logo-light.png">
+    <img src="assets/branding/lumenwall-logo-light.png" alt="LumenWall" width="240">
+  </picture>
+</p>
+
 # LumenWall
 
-**LumenWall** is a native Windows desktop wallpaper application built with C++20, Win32, Direct3D 11 and Windows Imaging Component (WIC). The project is intentionally avoiding embedded browsers and heavyweight UI runtimes.
+**LumenWall** is a native Windows desktop wallpaper application built with C++20, Win32, Direct3D 11, Windows Imaging Component (WIC) and Media Foundation. It renders images and video directly behind the desktop icons without browsers, Electron, .NET or other third-party runtimes.
 
-This release adds a native dark settings/dashboard window to the Phase 1 still-image renderer.
-
-## Current release: 0.2.0
+## Current release: 0.3.0
 
 ### Implemented
 
-- Windows 10/11 x64 native executable (MSVC / C++20).
-- Native Win32 settings window with a compact dark dashboard.
-- Current wallpaper name, path, status and thumbnail preview.
-- Choose/apply wallpaper button.
-- Open the local settings folder from the UI.
-- Closing the settings window hides it to the system tray; it does not stop the wallpaper.
-- Tray menu: open LumenWall, choose wallpaper, open settings folder, or exit.
-- Double-clicking the tray icon opens the settings window.
-- Direct3D 11 rendering with a DXGI flip-model swap chain.
-- Hardware D3D11 device first, WARP fallback if hardware device creation fails.
-- WIC image decoding for PNG, JPEG, BMP, GIF and TIFF formats supported by Windows.
-- GIF files currently display **only their first frame**. Animated GIF playback is not implemented yet.
-- Image is fitted to the desktop with black letterboxing; it is not stretched.
-- Single desktop surface.
-- Static content is rendered on load, resize and paint. There is no continuous frame loop in Phase 1.
-- Remembers the last selected image in `%LOCALAPPDATA%\LumenWall\settings.ini`.
-- Optional image path on the command line.
+- Native Windows 10/11 x64 executable (MSVC / C++20).
+- Native dark dashboard with **Overview**, **Library** and **Settings** views, branded header, status pill, preview thumbnail and custom application/tray icons.
+- **Still-image wallpapers** decoded through WIC (PNG, JPEG, BMP, GIF, TIFF and WebP when the Windows codec is installed; GIF displays the first frame).
+- **Video wallpapers** using Media Foundation hardware decoding on the shared Direct3D 11 device:
+  - Dedicated decode worker thread; the UI thread never blocks on frame reads.
+  - Native NV12 GPU textures and a GPU-to-GPU frame ring; no CPU pixel copies and no RGB32 fallback for normal playback.
+  - Pixel-shader NV12 to RGB conversion (BT.709 limited range).
+  - QPC-paced 8 ms playback timer with read-ahead, seamless looping and low memory usage.
+  - Automatic pause and resume when a fullscreen game or application is in the foreground.
+- **Fill** (crop to cover) and **Fit** (preserve aspect with black bars) wallpaper modes, saved between sessions.
+- **Wallpaper library**: imported wallpapers are copied to `%LOCALAPPDATA%\LumenWall\Library`, shown with Windows Shell thumbnails, and can be applied with one click.
+- **Launch with Windows** toggle backed by the current user's `Run` registry key.
+- Closing the dashboard hides LumenWall to the system tray while the wallpaper stays active.
+- Tray menu: **Open LumenWall**, **Choose wallpaper...**, **Open library**, **Open settings folder**, **Exit LumenWall**; double-clicking the tray icon reopens the dashboard.
+- Remembers the last selected wallpaper and fit mode in `%LOCALAPPDATA%\LumenWall\settings.ini`.
+- Optional image or video path on the command line.
+- Resilient desktop attachment: supports the Windows 11 `Progman`-hosted `WorkerW` layout and the classic top-level `WorkerW` layout, reattaches after Explorer restarts if needed, and resynchronizes bounds on resolution or display changes.
+- Direct3D 11 rendering with a DXGI flip-model swap chain; hardware device first with WARP compatibility fallback for images.
 
 ### Not implemented yet
 
 These are planned milestones, not current features:
 
-- Video playback and Media Foundation hardware decoding.
 - Animated GIF playback.
-- Automatic pause/resume when fullscreen games or applications are running.
-- Playlist management and scheduled playback.
-- Automatic wallpaper rotation.
+- Playlist management, scheduled playback and automatic wallpaper rotation.
+- Audio playback for video wallpapers (videos are silent).
 - HDR output and color-space negotiation.
 - Multi-monitor support.
-- Installer and Windows startup integration.
+- Installer and auto-update.
 
 ## Requirements
 
@@ -46,7 +55,9 @@ These are planned milestones, not current features:
 - Windows 10/11 SDK installed through Visual Studio Installer.
 - CMake 3.24 or newer.
 
-No third-party runtime library is required. The application uses Windows system libraries: D3D11, DXGI, D3DCompiler, WIC, COM, Shell, common dialogs, GDI and User32.
+No third-party runtime library is required. The application uses Windows system libraries: Direct3D 11, DXGI, D3DCompiler, WIC, Media Foundation, COM, Shell, common dialogs, GDI, User32 and `winmm`.
+
+Video format support depends on the Media Foundation codecs installed on the system. Hardware video decoding depends on the GPU, its driver and the codec being supported by the hardware decoder.
 
 ## Build
 
@@ -76,65 +87,101 @@ The executable is created at:
 build\Release\LumenWall.exe
 ```
 
+The application icon is generated from the branding assets with:
+
+```powershell
+.\scripts\make-icon.ps1
+```
+
 ## Run
 
 ```powershell
 .\build\Release\LumenWall.exe
 ```
 
-You can also specify an image path:
+You can also open an image or video directly from the command line:
 
 ```powershell
 .\build\Release\LumenWall.exe "C:\Wallpapers\landscape.jpg"
+.\build\Release\LumenWall.exe "C:\Wallpapers\loop.mp4"
 ```
 
-The settings window opens when the app starts. Choose **Choose wallpaper** to select an image. Closing the window hides it to the system tray. Double-click the LumenWall tray icon to reopen it, or right-click for the tray menu. Use **Exit LumenWall** in the tray menu to stop the wallpaper engine.
+The dashboard opens when the app starts. Use **Choose wallpaper** to pick an image or video; it is copied into the library and applied to the desktop. Closing the dashboard hides it to the system tray. Double-click the LumenWall tray icon to reopen it, or right-click for the tray menu. Use **Exit LumenWall** in the tray menu to stop the wallpaper engine.
 
-## Settings and preview
+## Settings and library
 
-The last selected image is stored in:
+The last selected wallpaper and fit mode are stored in:
 
 ```text
 %LOCALAPPDATA%\LumenWall\settings.ini
 ```
 
-The UI's **Open settings folder** button opens this folder. The image preview is obtained through the Windows Shell thumbnail API; if Windows has no thumbnail available, the preview area remains blank while the wallpaper itself can still load through WIC.
+Imported wallpapers are stored in:
+
+```text
+%LOCALAPPDATA%\LumenWall\Library
+```
+
+The **Open settings folder** and **Open library folder** buttons open these directories in File Explorer. Previews are obtained through the Windows Shell thumbnail API; if Windows has no thumbnail available, the preview area remains blank while the wallpaper can still load through WIC or Media Foundation.
+
+The **Settings** view controls:
+
+- **Fill (crop)** — scales and crops the media to cover every desktop pixel.
+- **Fit (black bars)** — shows the whole image or video with letterboxing.
+- **Launch with Windows** — starts LumenWall automatically when you sign in.
+- **Auto-pause status** — shows whether video playback is currently paused by a foreground fullscreen app or game.
 
 ## Rendering architecture
 
-1. Explorer is asked to create its wallpaper `WorkerW` surface.
-2. LumenWall locates the `WorkerW` surface behind the desktop icon host and creates a child window there.
-3. A D3D11 hardware device and DXGI flip-model swap chain are created for that window.
-4. WIC decodes the selected file into 32-bit RGBA pixels.
-5. The decoded pixels are uploaded once to a D3D11 texture.
-6. A full-screen triangle shader draws the image with aspect-preserving fit.
-7. The process waits for Windows messages. It does not poll or continuously redraw a static wallpaper.
+### Desktop attachment
 
-The settings window is a native Win32/GDI UI. It has no browser runtime, no UI framework runtime and no background animation loop. It is only visible while the user opens it; closing the window leaves the tray icon and wallpaper active.
+1. LumenWall asks Explorer to provide its wallpaper surface (`WorkerW`).
+2. It locates the `WorkerW` surface behind the desktop icon host — as a `Progman` child on Windows 11 layouts, or as a top-level sibling on classic Windows 10 layouts — and creates a child host window there.
+3. A watchdog timer verifies the surface is attached and reattaches it if Explorer restarts.
+4. Display changes and window size changes trigger a swap-chain resize and redraw.
+
+### Shared Direct3D 11 pipeline
+
+1. A Direct3D 11 hardware device is created with video support and multithread protection, paired with a DXGI flip-model swap chain.
+2. A full-screen triangle shader draws the current content with aspect-preserving Fit or cover-cropping Fill coverage.
+3. Static images are decoded with WIC, uploaded once to a D3D11 texture, and only redrawn on load, resize or paint. There is no continuous frame loop for image wallpapers.
+
+### GPU video pipeline
+
+1. A dedicated worker thread opens the video with Media Foundation's `IMFSourceReader` and the DXGI device manager, requesting native `NV12` output on the existing D3D11 device.
+2. Hardware-decoded decoder textures are copied **GPU-to-GPU** into a small reusable ring of NV12 shader-resource textures. Pixel data never touches the CPU.
+3. The worker paces frames against the media timeline with the performance counter, publishes the latest frame through a mutex-protected frame counter, and waits on a condition variable for due time, pause or stop.
+4. The UI thread's `Advance()` call only latches the latest completed frame without blocking. The pixel shader samples the Y and UV planes and converts BT.709 limited-range NV12 to RGB.
+5. At end of stream the worker reopens the clip from the start while the last frame remains visible, providing seamless looping.
+6. When auto-pause triggers, the worker blocks without decoding frames and shifts its playback clock on resume so playback continues from the same position.
+
+The dashboard is a native Win32/GDI UI rendered on demand. It has no browser runtime, no UI framework runtime and no background animation loop. Closing the window leaves the tray icon and wallpaper active.
 
 ## Compatibility note: WorkerW
 
-The Explorer `WorkerW` placement method and message `0x052C` are widely used by Windows live-wallpaper utilities, but they are not a documented, stable public wallpaper API. Explorer behavior can change between Windows builds or shell configurations. If LumenWall cannot find the expected surface, it exits with an explanatory message rather than creating an ordinary top-level window that might cover desktop icons.
+The Explorer `WorkerW` placement method and message `0x052C` are widely used by Windows live-wallpaper utilities, but they are not a documented, stable public wallpaper API. Explorer behavior can change between Windows builds or shell configurations. LumenWall handles both the Windows 11 `Progman`-hosted `WorkerW` layout and the classic top-level `WorkerW` layout; if it cannot find the expected surface, it reports the issue instead of creating an ordinary top-level window that might cover desktop icons.
 
 ## Known limitations
 
-- The first frame is decoded on the main thread. Very large files can briefly pause the UI while loading.
-- The renderer currently uses SDR `B8G8R8A8_UNORM`. HDR requires output detection, suitable swap-chain formats, color-space configuration and a tested SDR fallback.
+- The renderer outputs SDR `B8G8R8A8_UNORM` and assumes BT.709 limited-range NV12 for video. HDR output, color-space negotiation and other transfer/color matrices are not implemented.
+- Video playback is silent and depends on installed Media Foundation codecs plus GPU hardware decode support for NV12 output.
+- GIF files display only their first frame.
 - The app currently targets one monitor.
-- Fullscreen game detection and playback pause/resume will be implemented with the video playback pipeline.
-- The settings UI currently manages the still-image Phase 1 renderer only. Video, playlists, scheduling, rotation and HDR controls will be added when those capabilities exist.
+- Playlists, scheduled playback, automatic wallpaper rotation, an installer and auto-update are not implemented yet.
+- During video initialization the UI waits briefly for the first decoded frame before the wallpaper appears.
 
-## Suggested validation checklist
+## Validation checklist
 
-1. Launch LumenWall and confirm the dashboard opens.
-2. Select a 1920x1080 PNG and verify it appears behind desktop icons.
-3. Confirm the current image name, path and preview update in the dashboard.
-4. Close the dashboard and confirm the wallpaper remains active in the tray.
-5. Double-click the tray icon to reopen the dashboard.
-6. Right-click the tray icon and test **Choose wallpaper** and **Open settings folder**.
-7. Change the desktop resolution and verify the image is redrawn at the new size.
-8. Exit from the tray menu and verify the wallpaper surface disappears cleanly.
-9. Check Task Manager while the still image is static. There should be no LumenWall render loop consuming a core.
+1. Launch LumenWall and confirm the branded dashboard opens with the LumenWall icon in the title bar and system tray.
+2. Select an image and verify it appears behind desktop icons; confirm the name, path, status and preview update.
+3. Select a video and confirm smooth playback with correct colors, seamless looping, low memory usage and GPU video decode activity in Task Manager.
+4. Open **Library**, click a thumbnail and verify it is applied to the desktop.
+5. Test **Fill (crop)** and **Fit (black bars)** and confirm the choice persists after restarting.
+6. Toggle **Launch with Windows** and confirm the startup entry is created or removed.
+7. Close the dashboard, confirm the wallpaper remains active, then double-click the tray icon to reopen it.
+8. Open a fullscreen app or game while a video plays and confirm playback pauses and resumes when it exits.
+9. Change the desktop resolution and confirm the wallpaper is resized and redrawn correctly.
+10. Exit from the tray menu and verify the wallpaper surface disappears cleanly.
 
 ## License
 

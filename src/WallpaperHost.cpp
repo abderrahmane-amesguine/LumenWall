@@ -7,11 +7,14 @@
 
 namespace {
 constexpr wchar_t kWallpaperWindowClass[] = L"LumenWallWallpaperHost";
+constexpr UINT_PTR kVideoTimerId = 1;
+constexpr UINT kVideoTimerIntervalMs = 8;
 }
 
 bool WallpaperHost::Create(HINSTANCE instance, HWND workerW, std::wstring& errorMessage) {
     instance_ = instance;
     workerW_ = workerW;
+    paused_ = false;
 
     WNDCLASSEXW windowClass{};
     windowClass.cbSize = sizeof(windowClass);
@@ -64,20 +67,78 @@ bool WallpaperHost::Create(HINSTANCE instance, HWND workerW, std::wstring& error
 }
 
 void WallpaperHost::Destroy() {
-    if (window_ && IsWindow(window_)) {
-        DestroyWindow(window_);
+    HWND surface = window_;
+    if (surface && IsWindow(surface)) {
+        KillTimer(surface, kVideoTimerId);
+        DestroyWindow(surface);
     }
     window_ = nullptr;
+
     delete renderer_;
     renderer_ = nullptr;
+    workerW_ = nullptr;
+    paused_ = false;
 }
 
-bool WallpaperHost::LoadImage(const std::wstring& path, std::wstring& errorMessage) {
+bool WallpaperHost::LoadWallpaper(const std::wstring& path, std::wstring& errorMessage) {
     if (!renderer_) {
         errorMessage = L"The wallpaper renderer is not initialized.";
         return false;
     }
-    return renderer_->LoadImage(path, errorMessage);
+
+    if (!renderer_->LoadMedia(path, errorMessage)) {
+        return false;
+    }
+
+    paused_ = false;
+    renderer_->SetPaused(false);
+    if (renderer_->IsVideo()) {
+        SetTimer(window_, kVideoTimerId, kVideoTimerIntervalMs, nullptr);
+    } else {
+        KillTimer(window_, kVideoTimerId);
+    }
+    return true;
+}
+
+void WallpaperHost::SetFitMode(FitMode mode) {
+    if (renderer_) renderer_->SetFitMode(mode);
+}
+
+void WallpaperHost::SetPaused(bool paused) {
+    paused_ = paused;
+    if (renderer_) renderer_->SetPaused(paused);
+}
+
+bool WallpaperHost::IsAttached() const noexcept {
+    return window_ != nullptr && IsWindow(window_) &&
+        workerW_ != nullptr && IsWindow(workerW_);
+}
+
+bool WallpaperHost::IsVideo() const noexcept {
+    return renderer_ && renderer_->IsVideo();
+}
+
+void WallpaperHost::SyncBounds() {
+    if (!window_ || !IsWindow(window_) || !workerW_ || !IsWindow(workerW_)) return;
+
+    RECT workerRect{};
+    GetClientRect(workerW_, &workerRect);
+    int width = workerRect.right - workerRect.left;
+    int height = workerRect.bottom - workerRect.top;
+    if (width <= 0) width = GetSystemMetrics(SM_CXSCREEN);
+    if (height <= 0) height = GetSystemMetrics(SM_CYSCREEN);
+    if (width <= 0 || height <= 0) return;
+
+    RECT windowRect{};
+    GetClientRect(window_, &windowRect);
+    const int currentWidth = windowRect.right - windowRect.left;
+    const int currentHeight = windowRect.bottom - windowRect.top;
+
+    if (currentWidth != width || currentHeight != height) {
+        SetWindowPos(window_, HWND_BOTTOM, 0, 0, width, height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    } else {
+        if (renderer_) renderer_->Render();
+    }
 }
 
 LRESULT CALLBACK WallpaperHost::WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
@@ -91,7 +152,13 @@ LRESULT CALLBACK WallpaperHost::WindowProc(HWND window, UINT message, WPARAM wPa
         }
     }
 
-    if (self) return self->HandleMessage(message, wParam, lParam);
+    if (self) {
+        const LRESULT result = self->HandleMessage(message, wParam, lParam);
+        if (message == WM_NCDESTROY) {
+            self->window_ = nullptr;
+        }
+        return result;
+    }
     return DefWindowProcW(window, message, wParam, lParam);
 }
 
@@ -100,6 +167,12 @@ LRESULT WallpaperHost::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
     case WM_SIZE:
         if (renderer_) {
             renderer_->Resize(LOWORD(lParam), HIWORD(lParam));
+        }
+        return 0;
+
+    case WM_TIMER:
+        if (wParam == kVideoTimerId && renderer_ && !paused_) {
+            renderer_->Tick();
         }
         return 0;
 
@@ -114,16 +187,9 @@ LRESULT WallpaperHost::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
     case WM_ERASEBKGND:
         return 1;
 
-    case WM_DISPLAYCHANGE: {
-        RECT rect{};
-        GetClientRect(workerW_, &rect);
-        const int width = rect.right - rect.left;
-        const int height = rect.bottom - rect.top;
-        if (width > 0 && height > 0) {
-            SetWindowPos(window_, HWND_BOTTOM, 0, 0, width, height, SWP_NOACTIVATE);
-        }
+    case WM_DISPLAYCHANGE:
+        SyncBounds();
         return 0;
-    }
 
     default:
         return DefWindowProcW(window_, message, wParam, lParam);

@@ -4,6 +4,7 @@
 #include <wrl/client.h>
 
 #include <cstdint>
+#include <cstring>
 #include <cwchar>
 #include <limits>
 #include <new>
@@ -159,4 +160,114 @@ bool LoadImageTexture(
     loaded.height = height;
     output = std::move(loaded);
     return true;
+}
+
+HBITMAP LoadBitmapFromResourceWIC(
+    HINSTANCE instance,
+    UINT resourceId,
+    UINT& width,
+    UINT& height) {
+
+    width = 0;
+    height = 0;
+
+    HRSRC resource = FindResourceW(instance, MAKEINTRESOURCEW(resourceId), RT_RCDATA);
+    if (!resource) return nullptr;
+    const DWORD resourceSize = SizeofResource(instance, resource);
+    if (resourceSize == 0) return nullptr;
+
+    HGLOBAL resourceData = LoadResource(instance, resource);
+    if (!resourceData) return nullptr;
+    const void* resourceBytes = LockResource(resourceData);
+    if (!resourceBytes) return nullptr;
+
+    HGLOBAL streamMemory = GlobalAlloc(GMEM_MOVEABLE, resourceSize);
+    if (!streamMemory) return nullptr;
+    void* streamBytes = GlobalLock(streamMemory);
+    if (!streamBytes) {
+        GlobalFree(streamMemory);
+        return nullptr;
+    }
+    std::memcpy(streamBytes, resourceBytes, resourceSize);
+    GlobalUnlock(streamMemory);
+
+    ComPtr<IStream> stream;
+    if (FAILED(CreateStreamOnHGlobal(streamMemory, TRUE, &stream))) {
+        GlobalFree(streamMemory);
+        return nullptr;
+    }
+
+    ComPtr<IWICImagingFactory> factory;
+    HRESULT hr = CoCreateInstance(
+        CLSID_WICImagingFactory,
+        nullptr,
+        CLSCTX_INPROC_SERVER,
+        IID_PPV_ARGS(&factory));
+    if (FAILED(hr)) return nullptr;
+
+    ComPtr<IWICBitmapDecoder> decoder;
+    hr = factory->CreateDecoderFromStream(
+        stream.Get(),
+        nullptr,
+        WICDecodeMetadataCacheOnLoad,
+        &decoder);
+    if (FAILED(hr)) return nullptr;
+
+    ComPtr<IWICBitmapFrameDecode> frame;
+    hr = decoder->GetFrame(0, &frame);
+    if (FAILED(hr)) return nullptr;
+
+    UINT pixelWidth = 0;
+    UINT pixelHeight = 0;
+    hr = frame->GetSize(&pixelWidth, &pixelHeight);
+    if (FAILED(hr) || pixelWidth == 0 || pixelHeight == 0) return nullptr;
+
+    ComPtr<IWICFormatConverter> converter;
+    hr = factory->CreateFormatConverter(&converter);
+    if (FAILED(hr)) return nullptr;
+
+    hr = converter->Initialize(
+        frame.Get(),
+        GUID_WICPixelFormat32bppPBGRA,
+        WICBitmapDitherTypeNone,
+        nullptr,
+        0.0,
+        WICBitmapPaletteTypeCustom);
+    if (FAILED(hr)) return nullptr;
+
+    const std::uint64_t stride64 = static_cast<std::uint64_t>(pixelWidth) * 4ull;
+    const std::uint64_t byteCount64 = stride64 * static_cast<std::uint64_t>(pixelHeight);
+    if (stride64 > std::numeric_limits<UINT>::max() ||
+        byteCount64 > std::numeric_limits<UINT>::max()) {
+        return nullptr;
+    }
+
+    BITMAPINFO info{};
+    info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    info.bmiHeader.biWidth = static_cast<LONG>(pixelWidth);
+    info.bmiHeader.biHeight = -static_cast<LONG>(pixelHeight);
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    info.bmiHeader.biCompression = BI_RGB;
+
+    void* dibBits = nullptr;
+    HBITMAP bitmap = CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, &dibBits, nullptr, 0);
+    if (!bitmap || !dibBits) {
+        if (bitmap) DeleteObject(bitmap);
+        return nullptr;
+    }
+
+    hr = converter->CopyPixels(
+        nullptr,
+        static_cast<UINT>(stride64),
+        static_cast<UINT>(byteCount64),
+        static_cast<BYTE*>(dibBits));
+    if (FAILED(hr)) {
+        DeleteObject(bitmap);
+        return nullptr;
+    }
+
+    width = pixelWidth;
+    height = pixelHeight;
+    return bitmap;
 }

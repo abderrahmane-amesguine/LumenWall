@@ -1,16 +1,22 @@
 #pragma once
 
+#include "D3DRenderer.h"
+
 #include <Windows.h>
 
 #include <string>
-
-class D3DRenderer;
 
 class WallpaperHost {
 public:
     bool Create(HINSTANCE instance, HWND workerW, std::wstring& errorMessage);
     void Destroy();
-    bool LoadImage(const std::wstring& path, std::wstring& errorMessage);
+    bool LoadWallpaper(const std::wstring& path, std::wstring& errorMessage);
+    void SetFitMode(FitMode mode);
+    void SetPaused(bool paused);
+    void SyncBounds();
+    [[nodiscard]] bool IsAttached() const noexcept;
+    [[nodiscard]] bool IsPaused() const noexcept { return paused_; }
+    [[nodiscard]] bool IsVideo() const noexcept;
     [[nodiscard]] HWND Window() const noexcept { return window_; }
 
 private:
@@ -21,4 +27,5 @@ private:
     HWND workerW_ = nullptr;
     HWND window_ = nullptr;
     D3DRenderer* renderer_ = nullptr;
+    bool paused_ = false;
 };
