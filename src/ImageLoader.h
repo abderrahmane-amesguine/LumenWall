@@ -5,11 +5,22 @@
 #include <wrl/client.h>
 
 #include <string>
+#include <vector>
+
+struct ImageFrame {
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> shaderResourceView;
+    UINT delayMs = 100;
+};
 
 struct DecodedImage {
-    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> shaderResourceView;
+    std::vector<ImageFrame> frames;
     UINT width = 0;
     UINT height = 0;
+
+    [[nodiscard]] bool IsAnimated() const noexcept { return frames.size() > 1; }
+    [[nodiscard]] ID3D11ShaderResourceView* FrameView(size_t index) const noexcept {
+        return index < frames.size() ? frames[index].shaderResourceView.Get() : nullptr;
+    }
 };
 
 bool LoadImageTexture(

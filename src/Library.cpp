@@ -7,6 +7,7 @@
 #include <wrl/client.h>
 
 #include <algorithm>
+#include <cwchar>
 #include <cwctype>
 
 using Microsoft::WRL::ComPtr;
@@ -24,6 +25,56 @@ std::wstring LowerString(std::wstring value) {
         ch = static_cast<wchar_t>(std::towlower(ch));
     }
     return value;
+}
+
+std::wstring TrimWhitespace(const std::wstring& value) {
+    size_t start = 0;
+    while (start < value.size() && (value[start] == L' ' || value[start] == L'\t' ||
+        value[start] == L'\r' || value[start] == L'\n')) {
+        ++start;
+    }
+    size_t end = value.size();
+    while (end > start && (value[end - 1] == L' ' || value[end - 1] == L'\t' ||
+        value[end - 1] == L'\r' || value[end - 1] == L'\n')) {
+        --end;
+    }
+    return value.substr(start, end - start);
+}
+
+std::wstring WindowsErrorMessage(DWORD code) {
+    wchar_t* buffer = nullptr;
+    const DWORD length = FormatMessageW(
+        FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
+        nullptr,
+        code,
+        MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT),
+        reinterpret_cast<wchar_t*>(&buffer),
+        0,
+        nullptr);
+    std::wstring message;
+    if (length > 0 && buffer) {
+        message.assign(buffer, length);
+        while (!message.empty() && (message.back() == L'\r' || message.back() == L'\n' ||
+            message.back() == L' ' || message.back() == L'.')) {
+            message.pop_back();
+        }
+    }
+    if (buffer) LocalFree(buffer);
+    if (message.empty()) {
+        message = L"Windows error " + std::to_wstring(code);
+    }
+    return message;
+}
+
+void SplitFileName(const std::wstring& fileName, std::wstring& stem, std::wstring& extension) {
+    const size_t dot = fileName.find_last_of(L'.');
+    if (dot == std::wstring::npos || dot == 0) {
+        stem = fileName;
+        extension.clear();
+    } else {
+        stem = fileName.substr(0, dot);
+        extension = fileName.substr(dot);
+    }
 }
 } // namespace
 
@@ -76,6 +127,107 @@ std::wstring ImportIntoLibrary(const std::wstring& sourcePath) {
         return L"";
     }
     return destination;
+}
+
+bool IsValidLibraryNameInput(const std::wstring& input, std::wstring& errorMessage) {
+    const std::wstring name = TrimWhitespace(input);
+    if (name.empty()) {
+        errorMessage = L"Enter a name for the wallpaper.";
+        return false;
+    }
+    if (name == L"." || name == L"..") {
+        errorMessage = L"That name is not valid for a wallpaper.";
+        return false;
+    }
+    for (const wchar_t ch : name) {
+        if (ch < 32 || wcschr(L"<>:\"/\\|?*", ch) != nullptr) {
+            errorMessage = L"A name cannot contain any of these characters: < > : \" / \\ | ? *";
+            return false;
+        }
+    }
+    if (name.back() == L'.' || name.back() == L' ') {
+        errorMessage = L"A name cannot end with a dot or a space.";
+        return false;
+    }
+    return true;
+}
+
+bool DeleteLibraryItem(const std::wstring& path, std::wstring& errorMessage) {
+    if (!IsPathInsideLibrary(path)) {
+        errorMessage = L"That file is not inside the LumenWall library.";
+        return false;
+    }
+
+    if (!DeleteFileW(path.c_str())) {
+        DWORD error = GetLastError();
+        if (error == ERROR_ACCESS_DENIED) {
+            const DWORD attributes = GetFileAttributesW(path.c_str());
+            if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_READONLY) != 0) {
+                SetFileAttributesW(path.c_str(), attributes & ~FILE_ATTRIBUTE_READONLY);
+                if (DeleteFileW(path.c_str())) return true;
+                error = GetLastError();
+            }
+        }
+        errorMessage = L"Windows could not delete this wallpaper.\n\n" + WindowsErrorMessage(error);
+        return false;
+    }
+    return true;
+}
+
+bool RenameLibraryItem(const std::wstring& path, const std::wstring& newName,
+    std::wstring& newPath, std::wstring& errorMessage) {
+    if (!IsPathInsideLibrary(path)) {
+        errorMessage = L"That file is not inside the LumenWall library.";
+        return false;
+    }
+
+    const size_t separator = path.find_last_of(L"\\/");
+    const std::wstring directory = separator == std::wstring::npos ? L"" : path.substr(0, separator);
+    const std::wstring fileName = separator == std::wstring::npos ? path : path.substr(separator + 1);
+    std::wstring stem;
+    std::wstring extension;
+    SplitFileName(fileName, stem, extension);
+
+    std::wstring input = TrimWhitespace(newName);
+    // If the user typed the extension as well, keep a single copy of it.
+    if (!extension.empty() && input.size() > extension.size()) {
+        const std::wstring tail = input.substr(input.size() - extension.size());
+        if (_wcsicmp(tail.c_str(), extension.c_str()) == 0) {
+            input = TrimWhitespace(input.substr(0, input.size() - extension.size()));
+        }
+    }
+    if (!IsValidLibraryNameInput(input, errorMessage)) return false;
+
+    const std::wstring destination = directory + L"\\" + input + extension;
+    if (destination == path) {
+        newPath = path;
+        return true;
+    }
+    if (_wcsicmp(destination.c_str(), path.c_str()) != 0 &&
+        GetFileAttributesW(destination.c_str()) != INVALID_FILE_ATTRIBUTES) {
+        errorMessage = L"A wallpaper named \"" + input + extension + L"\" already exists in the library.";
+        return false;
+    }
+
+    if (!MoveFileExW(path.c_str(), destination.c_str(), 0)) {
+        DWORD error = GetLastError();
+        if (error == ERROR_ACCESS_DENIED) {
+            const DWORD attributes = GetFileAttributesW(path.c_str());
+            if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_READONLY) != 0) {
+                SetFileAttributesW(path.c_str(), attributes & ~FILE_ATTRIBUTE_READONLY);
+                if (MoveFileExW(path.c_str(), destination.c_str(), 0)) {
+                    newPath = destination;
+                    return true;
+                }
+                error = GetLastError();
+            }
+        }
+        errorMessage = L"Windows could not rename this wallpaper.\n\n" + WindowsErrorMessage(error);
+        return false;
+    }
+
+    newPath = destination;
+    return true;
 }
 
 HBITMAP CreateShellThumbnail(const std::wstring& path, int width, int height) {

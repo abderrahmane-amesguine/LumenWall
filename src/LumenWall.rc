@@ -1,5 +1,48 @@
 #include <windows.h>
+#include <winver.h>
 #include "resource.h"
+
+#ifndef LUMENWALL_VERSION_MAJOR
+#define LUMENWALL_VERSION_MAJOR 0
+#endif
+#ifndef LUMENWALL_VERSION_MINOR
+#define LUMENWALL_VERSION_MINOR 4
+#endif
+#ifndef LUMENWALL_VERSION_PATCH
+#define LUMENWALL_VERSION_PATCH 0
+#endif
+#ifndef LUMENWALL_VERSION_STR
+#define LUMENWALL_VERSION_STR "0.4.0"
+#endif
 
 IDI_LUMENWALL ICON "../assets/branding/LumenWall.ico"
 IDR_LOGO_DARK RCDATA "../assets/branding/lumenwall-logo-dark.png"
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION LUMENWALL_VERSION_MAJOR, LUMENWALL_VERSION_MINOR, LUMENWALL_VERSION_PATCH, 0
+PRODUCTVERSION LUMENWALL_VERSION_MAJOR, LUMENWALL_VERSION_MINOR, LUMENWALL_VERSION_PATCH, 0
+FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
+FILEFLAGS 0x0L
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+FILESUBTYPE VFT2_UNKNOWN
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName", "Amesguine Abderrahmane"
+            VALUE "FileDescription", "LumenWall - Lightweight GPU-Accelerated Desktop Wallpapers"
+            VALUE "FileVersion", LUMENWALL_VERSION_STR ".0"
+            VALUE "InternalName", "LumenWall.exe"
+            VALUE "LegalCopyright", "Copyright (c) 2026 Amesguine Abderrahmane (MIT License)"
+            VALUE "OriginalFilename", "LumenWall.exe"
+            VALUE "ProductName", "LumenWall"
+            VALUE "ProductVersion", LUMENWALL_VERSION_STR
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END

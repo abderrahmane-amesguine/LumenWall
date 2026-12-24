@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v0.3.0). Leave empty to use v<VERSION> from CMakeLists.txt."
+        description: "Release tag (e.g. v0.4.0). Leave empty to use v<VERSION> from CMakeLists.txt."
         required: false
         type: string
 
@@ -50,24 +50,23 @@ jobs:
         shell: pwsh
         run: cmake --build --preset windows-release --parallel
 
-      - name: Package release archive
+      - name: Ensure Inno Setup is installed
+        shell: pwsh
+        run: |
+          $found = @(
+            (Get-Command iscc -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -ErrorAction SilentlyContinue),
+            "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+            "$env:ProgramFiles\Inno Setup 6\ISCC.exe"
+          ) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+          if (-not $found) {
+            choco install innosetup -y --no-progress
+          }
+
+      - name: Package release and installer
         shell: pwsh
         run: |
           $tag = "${{ steps.meta.outputs.tag }}"
-          $stage = Join-Path $env:RUNNER_TEMP "LumenWall-$tag-win64"
-          $dist = Join-Path $PWD "dist"
-          New-Item -ItemType Directory -Force -Path $stage, $dist | Out-Null
-
-          Copy-Item "build\Release\LumenWall.exe" $stage
-          Copy-Item "LICENSE" $stage
-          Copy-Item "README.md" $stage
-
-          $zipName = "LumenWall-$tag-win64.zip"
-          $zipPath = Join-Path $dist $zipName
-          Compress-Archive -Path "$stage\*" -DestinationPath $zipPath -Force
-
-          $hash = (Get-FileHash -Algorithm SHA256 -Path $zipPath).Hash.ToLowerInvariant()
-          "$hash  $zipName" | Set-Content -Path "$zipPath.sha256" -Encoding ASCII
+          .\scripts\build-installer.ps1 -Version $tag -SkipBuild
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4

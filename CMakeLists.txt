@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(LumenWall VERSION 0.3.0 LANGUAGES CXX RC)
+project(LumenWall VERSION 0.4.0 LANGUAGES CXX RC)
 
 if(NOT WIN32)
     message(FATAL_ERROR "LumenWall currently targets Windows 10/11 only.")
@@ -19,6 +19,10 @@ add_executable(LumenWall WIN32
     src/VideoPlayer.h
     src/Library.cpp
     src/Library.h
+    src/Playlist.cpp
+    src/Playlist.h
+    src/Updater.cpp
+    src/Updater.h
     src/MediaFile.h
     src/LumenWall.rc
     src/resource.h
@@ -32,6 +36,11 @@ target_compile_definitions(LumenWall PRIVATE
     NOMINMAX
     WINVER=0x0A00
     _WIN32_WINNT=0x0A00
+    LUMENWALL_VERSION_STR="${PROJECT_VERSION}"
+    LUMENWALL_VERSION_WSTR=L"${PROJECT_VERSION}"
+    LUMENWALL_VERSION_MAJOR=${PROJECT_VERSION_MAJOR}
+    LUMENWALL_VERSION_MINOR=${PROJECT_VERSION_MINOR}
+    LUMENWALL_VERSION_PATCH=${PROJECT_VERSION_PATCH}
 )
 
 if(MSVC)
@@ -58,4 +67,6 @@ target_link_libraries(LumenWall PRIVATE
     dwmapi
     advapi32
     winmm
+    winhttp
+    bcrypt
 )

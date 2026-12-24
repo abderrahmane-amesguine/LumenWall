@@ -1,4 +1,5 @@
 /build/
+/dist/
 /.vs/
 /x64/
 /Debug/
