@@ -5,7 +5,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$exe = Join-Path $root 'build\Release\LumenWall.exe'
+$exe = Join-Path $root 'target\release\LumenWall.exe'
 
 if (-not (Test-Path $exe)) {
     throw 'LumenWall.exe was not found. Run .\scripts\build.ps1 first.'

@@ -1,16 +1,16 @@
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$build = Join-Path $root 'build'
 
-Write-Host 'Configuring LumenWall (x64, Release)...'
-cmake -S $root -B $build -A x64 -DCMAKE_BUILD_TYPE=Release
-if ($LASTEXITCODE -ne 0) { throw "CMake configure failed with exit code $LASTEXITCODE" }
+Push-Location $root
+try {
+    Write-Host 'Building LumenWall (Rust, x64 Release)...'
+    $process = Start-Process -FilePath 'cargo' -ArgumentList @('build', '--release', '--locked') -NoNewWindow -Wait -PassThru
+    if ($process.ExitCode -ne 0) { throw "Cargo build failed with exit code $($process.ExitCode)" }
+} finally {
+    Pop-Location
+}
 
-Write-Host 'Building LumenWall...'
-cmake --build $build --config Release --parallel
-if ($LASTEXITCODE -ne 0) { throw "CMake build failed with exit code $LASTEXITCODE" }
-
-$exe = Join-Path $build 'Release\LumenWall.exe'
+$exe = Join-Path $root 'target\release\LumenWall.exe'
 if (-not (Test-Path $exe)) {
     throw "Build completed but executable was not found at: $exe"
 }

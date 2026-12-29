@@ -18,11 +18,12 @@ $repoRoot = Split-Path -Parent $scriptDir
 
 $exeSource = @(
     (Join-Path $scriptDir 'LumenWall.exe'),
+    (Join-Path $repoRoot 'target\release\LumenWall.exe'),
     (Join-Path $repoRoot 'build\Release\LumenWall.exe')
 ) | Where-Object { Test-Path $_ } | Select-Object -First 1
 
 if (-not $exeSource) {
-    throw 'LumenWall.exe was not found next to install.ps1 or in build\Release\LumenWall.exe.'
+    throw 'LumenWall.exe was not found next to install.ps1, in target\release\LumenWall.exe, or in build\Release\LumenWall.exe.'
 }
 
 $licenseSource = @(

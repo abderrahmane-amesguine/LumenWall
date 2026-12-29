@@ -2,7 +2,7 @@
 
 **A native, GPU-accelerated wallpaper application for Windows.**
 
-LumenWall brings images, animated GIFs and video to the Windows desktop using a native C++20 and Direct3D 11 rendering pipeline. It is designed to stay lightweight, integrate with the Windows desktop, and avoid browser-based or heavyweight application runtimes.
+LumenWall brings images, animated GIFs and video to the Windows desktop using a native Rust (windows-rs) and Direct3D 11 rendering pipeline. It is designed to stay lightweight, integrate with the Windows desktop, and avoid browser-based or heavyweight application runtimes.
 
 > **Work in progress:** LumenWall is actively being developed. Features and behaviour may change between releases, and occasional bugs are expected. Feedback, bug reports and contributions are welcome.
 
@@ -41,52 +41,47 @@ Screenshots and additional project media will be added as the interface and rele
 ## Requirements
 
 - Windows 10 or Windows 11 (64-bit)
-- Visual Studio 2022 with the **Desktop development with C++** workload
-- Windows 10/11 SDK
-- CMake 3.24 or newer
+- Rust stable toolchain with the `x86_64-pc-windows-msvc` target (`rustup` default on Windows)
+- Visual Studio 2022 Build Tools (or Visual Studio) with the **Desktop development with C++** workload and Windows 10/11 SDK (the MSVC linker and `rc.exe` are used by Cargo and the build script)
 
-LumenWall is built with C++20 and Windows system technologies including Win32, Direct3D 11, DXGI, Windows Imaging Component (WIC) and Media Foundation. No browser runtime or third-party application framework is required.
+LumenWall is built with Rust and Windows system technologies including Win32, Direct3D 11, DXGI, Windows Imaging Component (WIC) and Media Foundation. The only Rust dependency is the Microsoft [`windows`](https://crates.io/crates/windows) crate; no browser runtime, Electron, .NET or third-party application framework is required.
+
+The Rust implementation lives in `rust/` with `Cargo.toml`, `Cargo.lock`, and `build.rs` (which generates the embedded icon and version resources at build time). The earlier C++ implementation in `src/` and `CMakeLists.txt` is kept as a legacy reference and is not part of the primary build.
 
 Video format and hardware-decoding support depend on the codecs and capabilities available on the system.
 
 ## Build from source
 
-Open **Developer PowerShell for VS 2022** in the repository directory and run:
+From the repository directory run:
 
 ```powershell
 .\scripts\build.ps1
 ```
 
-Alternatively, use the CMake preset:
+Or invoke Cargo directly:
 
 ```powershell
-cmake --preset windows-release
-cmake --build --preset windows-release --parallel
-```
-
-Or configure and build manually:
-
-```powershell
-cmake -S . -B build -A x64 -DCMAKE_BUILD_TYPE=Release
-cmake --build build --config Release --parallel
+cargo build --release --locked
 ```
 
 The release executable is generated at:
 
 ```text
-build\Release\LumenWall.exe
+target\release\LumenWall.exe
 ```
 
 To launch it:
 
 ```powershell
-.\build\Release\LumenWall.exe
+.\scripts\run.ps1
+# or
+.\target\release\LumenWall.exe
 ```
 
 An image or video can also be supplied as a command-line argument:
 
 ```powershell
-.\build\Release\LumenWall.exe "C:\Wallpapers\landscape.jpg"
+.\target\release\LumenWall.exe "C:\Wallpapers\landscape.jpg"
 ```
 
 For installer and packaging scripts, see the [installer](installer/) and [scripts](scripts/) directories.
@@ -120,8 +115,8 @@ Before opening a pull request:
 
 1. Check the existing issues to avoid duplicating work.
 2. For significant changes, open an issue first to discuss the approach.
-3. Keep changes focused and follow the existing C++ and project conventions.
-4. Build the project on Windows using the instructions above.
+3. Keep changes focused and follow the existing Rust and project conventions.
+4. Build the project on Windows with `cargo build --release --locked` and make sure it compiles cleanly.
 5. Include a clear description of the change and how it was tested. For UI or rendering changes, screenshots or a short recording are helpful.
 
 Please read [CONTRIBUTING.md](CONTRIBUTING.md) for the contribution workflow and [SECURITY.md](SECURITY.md) for reporting security issues.

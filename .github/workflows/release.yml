@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v0.4.0). Leave empty to use v<VERSION> from CMakeLists.txt."
+        description: "Release tag (e.g. v0.4.0). Leave empty to use v<VERSION> from Cargo.toml."
         required: false
         type: string
 
@@ -31,24 +31,23 @@ jobs:
             if ("${{ github.ref }}" -like "refs/tags/*") {
               $tag = "${{ github.ref_name }}"
             } else {
-              $cmake = Get-Content "CMakeLists.txt" -Raw
-              if ($cmake -match 'project\s*\(\s*LumenWall\s+VERSION\s+([0-9]+\.[0-9]+\.[0-9]+)') {
+              $cargo = Get-Content "Cargo.toml" -Raw
+              if ($cargo -match '(?m)^version\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"') {
                 $tag = "v$($Matches[1])"
               } else {
-                throw "Could not determine version from CMakeLists.txt; pass the 'tag' workflow input."
+                throw "Could not determine version from Cargo.toml; pass the 'tag' workflow input."
               }
             }
           }
           "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           Write-Host "Resolved release tag: $tag"
 
-      - name: Configure (x64 Release)
-        shell: pwsh
-        run: cmake --preset windows-release
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
 
       - name: Build (x64 Release)
         shell: pwsh
-        run: cmake --build --preset windows-release --parallel
+        run: cargo build --release --locked
 
       - name: Ensure Inno Setup is installed
         shell: pwsh

@@ -11,11 +11,11 @@ $root = Split-Path -Parent $PSScriptRoot
 $dist = Join-Path $root 'dist'
 
 if (-not $Version) {
-    $cmakeContent = Get-Content (Join-Path $root 'CMakeLists.txt') -Raw
-    if ($cmakeContent -match 'project\s*\(\s*LumenWall\s+VERSION\s+([0-9]+\.[0-9]+\.[0-9]+)') {
+    $cargo = Get-Content (Join-Path $root 'Cargo.toml') -Raw
+    if ($cargo -match '(?m)^version\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"') {
         $Version = $Matches[1]
     } else {
-        throw 'Could not determine version from CMakeLists.txt. Pass -Version explicitly.'
+        throw 'Could not determine version from Cargo.toml. Pass -Version explicitly.'
     }
 }
 $Version = $Version.TrimStart('v', 'V')
@@ -24,7 +24,7 @@ if (-not $SkipBuild) {
     & (Join-Path $PSScriptRoot 'build.ps1')
 }
 
-$exe = Join-Path $root 'build\Release\LumenWall.exe'
+$exe = Join-Path $root 'target\release\LumenWall.exe'
 if (-not (Test-Path $exe)) {
     throw "LumenWall.exe was not found at: $exe"
 }

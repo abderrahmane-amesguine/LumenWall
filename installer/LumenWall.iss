@@ -48,7 +48,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Name: "startup"; Description: "Launch LumenWall automatically when Windows starts"; GroupDescription: "Startup:"
 
 [Files]
-Source: "{#RepoRoot}\build\Release\LumenWall.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#RepoRoot}\target\release\LumenWall.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#RepoRoot}\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#RepoRoot}\README.md"; DestDir: "{app}"; Flags: ignoreversion
 

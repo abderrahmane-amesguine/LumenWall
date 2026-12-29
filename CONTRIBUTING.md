@@ -25,9 +25,9 @@ Remove personal information from logs and screenshots before posting.
 
 1. Fork the repository and create a branch for your change.
 2. Make the smallest coherent change that addresses the issue.
-3. Follow the existing C++20 style and project structure.
-4. Avoid adding third-party dependencies without discussing them first.
-5. Build on Windows with Visual Studio 2022 and the Windows SDK.
+3. Follow the existing Rust style and project structure in `rust/`.
+4. Avoid adding third-party dependencies without discussing them first (the only runtime dependency is `windows`).
+5. Build on Windows with the Rust MSVC toolchain, Visual Studio Build Tools and the Windows SDK.
 
 Build with:
 
@@ -38,8 +38,7 @@ Build with:
 Or:
 
 ```powershell
-cmake --preset windows-release
-cmake --build --preset windows-release --parallel
+cargo build --release --locked
 ```
 
 Please test the affected behaviour on real Windows hardware where possible. Rendering, HDR, video decoding and desktop attachment can vary by Windows version, GPU and driver, so mention the environment and tests performed. Do not claim tests passed unless you ran them.
